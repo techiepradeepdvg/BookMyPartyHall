@@ -38,10 +38,26 @@ export async function POST(req: Request) {
 
     const ext = path.extname(file.name) || (file.type.startsWith("video/") ? ".mp4" : ".png");
     const safeName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}${ext.replace(/[^a-zA-Z0-9.]/g, "")}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    // On Vercel serverless, filesystem outside /tmp is read-only; return inline data URI for images
+    if (process.env.VERCEL) {
+      if (file.size > 2 * 1024 * 1024) {
+        return NextResponse.json(
+          { error: "Uploads above 2 MB require Supabase Storage in serverless mode." },
+          { status: 400 }
+        );
+      }
+      const dataUrl = `data:${file.type};base64,${buffer.toString("base64")}`;
+      return NextResponse.json({
+        url: dataUrl,
+        media_type: file.type.startsWith("video/") ? "video" : "image",
+        size: file.size,
+      });
+    }
+
     const uploadDir = path.join(process.cwd(), "public", "uploads");
     fs.mkdirSync(uploadDir, { recursive: true });
-
-    const buffer = Buffer.from(await file.arrayBuffer());
     fs.writeFileSync(path.join(uploadDir, safeName), buffer);
 
     return NextResponse.json({
